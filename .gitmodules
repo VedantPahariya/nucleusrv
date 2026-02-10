@@ -4,3 +4,7 @@
 [submodule "riscof/riscv-arch-test"]
 	path = riscof/riscv-arch-test
 	url = https://github.com/riscv-non-isa/riscv-arch-test.git
+[submodule "vaquita"]
+	path = vaquita
+	url = https://github.com/VedantPahariya/vaquita.git
+	branch = main
