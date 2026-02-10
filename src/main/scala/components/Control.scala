@@ -269,7 +269,7 @@ class Control(F: Boolean) extends Module {
           1.U, // aluOp
           0.U // aluSrc1
         )
-      ) else Array()
+      ) else Seq()
     )
   )
   io.aluSrc := signals(0)

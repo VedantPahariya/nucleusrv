@@ -1,61 +1,92 @@
-// See README.md for license details.
+// ================================================================
+// experiment/downgrade_2.12 — unified build forcing Scala 2.12.13
+// Goal: Downgrade NucleusRV + HardFloat to match Vaquita's 2.12.13
+// ================================================================
 
-def scalacOptionsVersion(scalaVersion: String): Seq[String] = {
-  Seq() ++ {
-    // If we're building with Scala > 2.11, enable the compile option
-    //  switch to support our anonymous Bundle definitions:
-    //  https://github.com/scala/bug/issues/10047
-    CrossVersion.partialVersion(scalaVersion) match {
-      case Some((2, scalaMajor: Long)) if scalaMajor < 12 => Seq()
-      case _ => Seq("-Xsource:2.13.0")
-    }
-  }
-}
-
-def javacOptionsVersion(scalaVersion: String): Seq[String] = {
-  Seq() ++ {
-    // Scala 2.12 requires Java 8. We continue to generate
-    //  Java 7 compatible code for Scala 2.11
-    //  for compatibility with old clients.
-    CrossVersion.partialVersion(scalaVersion) match {
-      case Some((2, scalaMajor: Long)) if scalaMajor < 12 =>
-        Seq("-source", "1.7", "-target", "1.7")
-      case _ =>
-        Seq("-source", "1.8", "-target", "1.8")
-    }
-  }
-}
-
-
-ThisBuild / version := "3.2.0"
-ThisBuild / scalaVersion := "2.13.10"
-ThisBuild / crossScalaVersions := Seq("2.12.10", "2.11.12")
+ThisBuild / version          := "3.2.0"
+ThisBuild / scalaVersion     := "2.12.13"
 ThisBuild / logBuffered in Test := false
 ThisBuild / parallelExecution in Test := false
-ThisBuild / trapExit := false
+ThisBuild / trapExit         := false
 
-// Provide a managed dependency on X if -DXVersion="" is supplied on the command line.
-val defaultVersions = Map(
-  "chisel3" -> "3.5.5",
-  "chisel-iotesters" -> "2.5.6"
+// ---- Resolvers shared across all sub-projects ----
+ThisBuild / resolvers ++= Seq(
+  Resolver.sonatypeRepo("snapshots"),
+  Resolver.sonatypeRepo("releases")
+)
+
+// ---- HardFloat (berkeley-hardfloat) ----
+// Original: Scala 2.13.10, Chisel 3.5.6, scala-parallel-collections 1.0.4
+// Change:   Scala 2.12.13 — remove scala-parallel-collections (built-in on 2.12)
+//           Add macro-paradise plugin (required for Chisel macros on 2.12)
+lazy val hardfloat = (project in file("berkeley-hardfloat")).settings(
+  organization := "edu.berkeley.cs",
+  name         := "hardfloat",
+  scalaVersion := "2.12.13",
+  Compile / scalaSource := baseDirectory.value / "hardfloat/src/main/scala",
+  Test / scalaSource    := baseDirectory.value / "hardfloat/tests/src",
+  Test / resourceDirectory := baseDirectory.value / "hardfloat/tests/resources",
+  addCompilerPlugin("edu.berkeley.cs" % "chisel3-plugin" % "3.5.6" cross CrossVersion.full),
+  addCompilerPlugin("org.scalamacros"  % "paradise"       % "2.1.1" cross CrossVersion.full),
+  libraryDependencies ++= Seq(
+    "edu.berkeley.cs" %% "chisel3"    % "3.5.6",
+    "org.scalatest"   %% "scalatest"  % "3.2.0" % "test"
+    // scala-parallel-collections REMOVED — built into 2.12 stdlib
+  ),
+  Test / testForkedParallel := true,
+  scalacOptions ++= Seq(
+    "-Xsource:2.11",
+    "-language:reflectiveCalls",
+    "-deprecation",
+    "-feature",
+    "-Xcheckinit"
   )
+)
 
-lazy val hardfloat = project in file("berkeley-hardfloat")
-//lazy val cachematic = project in file("CacheMatic")
+// ---- Vaquita vector coprocessor ----
+// Original: Scala 2.12.13 (native!) — no changes needed
+// vaquita/build.sbt is overridden to avoid conflicts; settings here
+lazy val vaquita = (project in file("vaquita")).settings(
+  organization := "com.github.merledu",
+  name         := "vaquita",
+  version      := "0.1.0",
+  scalaVersion := "2.12.13",
+  addCompilerPlugin("edu.berkeley.cs" % "chisel3-plugin" % "3.5.6" cross CrossVersion.full),
+  addCompilerPlugin("org.scalamacros"  % "paradise"       % "2.1.1" cross CrossVersion.full),
+  libraryDependencies ++= Seq(
+    "edu.berkeley.cs" %% "chisel3"     % "3.5.6",
+    "edu.berkeley.cs" %% "chiseltest"  % "0.5.6" % "test"
+  ),
+  scalacOptions ++= Seq(
+    "-Xsource:2.11",
+    "-language:reflectiveCalls",
+    "-deprecation",
+    "-feature",
+    "-Xcheckinit"
+  )
+)
 
+// ---- NucleusRV (root project) ----
+// Original: Scala 2.13.10, Chisel 3.5.5, chisel-iotesters 2.5.6
+// Change:   Scala 2.12.13, add macro-paradise, bump Chisel to 3.5.6
 lazy val nucleusrv = (project in file(".")).settings(
   name := "nucleusrv",
-  libraryDependencies ++= Seq("chisel3","chisel-iotesters").map {
-    dep: String => "edu.berkeley.cs" %% dep % sys.props.getOrElse(dep + "Version", defaultVersions(dep))
-  } ++ Seq(
-    "edu.berkeley.cs" %% "chiseltest" % "0.5.6" % "test",
-    "org.scalatest" %% "scalatest" % "3.2.0" % "test"
+  scalaVersion := "2.12.13",
+  addCompilerPlugin("edu.berkeley.cs" % "chisel3-plugin" % "3.5.6" cross CrossVersion.full),
+  addCompilerPlugin("org.scalamacros"  % "paradise"       % "2.1.1" cross CrossVersion.full),
+  libraryDependencies ++= Seq(
+    "edu.berkeley.cs" %% "chisel3"           % "3.5.6",
+    "edu.berkeley.cs" %% "chisel-iotesters"  % "2.5.6",
+    "edu.berkeley.cs" %% "chiseltest"        % "0.5.6" % "test",
+    "org.scalatest"   %% "scalatest"         % "3.2.0" % "test"
   ),
-  addCompilerPlugin("edu.berkeley.cs" % "chisel3-plugin" % defaultVersions("chisel3") cross CrossVersion.full),
-  resolvers ++= Seq(
-    Resolver.sonatypeRepo("snapshots"),
-    Resolver.sonatypeRepo("releases")
+  scalacOptions ++= Seq(
+    "-Xsource:2.11",
+    "-language:reflectiveCalls",
+    "-deprecation",
+    "-feature",
+    "-Xcheckinit"
   ),
-  scalacOptions ++= scalacOptionsVersion(scalaVersion.value),
-  javacOptions ++= javacOptionsVersion(scalaVersion.value)
-).dependsOn(hardfloat/*, cachematic*/)
+  javacOptions ++= Seq("-source", "1.8", "-target", "1.8")
+).dependsOn(hardfloat, vaquita)
+
